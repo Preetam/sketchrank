@@ -41,7 +41,7 @@ Install [Lean via elan](https://lean-lang.org/install/). The project pins Lean 4
 
 [Table 1 and Figure 2](paper.pdf) compare query times and index sizes. SR uses the generalized descending cutoff, SR-2 uses two tables, SR-Run tracks persistent winners and exact runner-up sums, and SR-Packed compresses the runner-up bound.
 
-Across 40 in-memory settings, SR-Packed had the lowest observed median latency in 13 and SR-Run in 7. Prefix sums won on uniform noise for the 64-bin top-10 query. GroupMax is our temporal baseline. We did not benchmark Block-Max WAND or ParadeDB.
+Across 40 in-memory settings, SR-Packed had the lowest observed median latency in 13 and SR-Run in 7. Prefix sums won on uniform noise for the 64-bin top-10 query. GroupMax is our temporal block-max baseline. We did not evaluate Block-Max WAND.
 
 [Go code and reproduction instructions](benchmarks/README.md) · [All-method results](benchmarks/archive/comparison.csv) · [Runner-up experiment](benchmarks/archive/ablation-summary.csv) · [Archived measurements](benchmarks/archive/) · [LaTeX sources](paper/README.md)
 

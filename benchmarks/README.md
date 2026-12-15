@@ -21,4 +21,4 @@ The CSVs record repeated query wall time in ns. In timings.csv, g is group size 
 
 The public [Server Machine Dataset](https://github.com/NetManAIOps/OmniAnomaly/tree/master/ServerMachineDataset) is redistributed in processed form under [its license](SMD-LICENSE). The file smd.bin contains the first 512 training samples for 38 channels on each of 28 machines. Values are scaled by 10,000, rounded and stored as little-endian uint32, item-major. See sources.txt for original file hashes and URLs. This is a replay by relative position, not an aligned production ranking workload.
 
-**Benchmark scope.** GroupMax (called `block` in the data) is our temporal baseline. It ranks contiguous groups by sums of per-bin maxima. We did not benchmark Block-Max WAND or ParadeDB. The Lean proofs concern mathematical correctness and candidate selection. They imply no runtime advantage.
+**Benchmark scope.** GroupMax (called `block` in the data) is our temporal block-max baseline. It ranks contiguous groups by sums of per-bin maxima. We did not evaluate Block-Max WAND. The Lean proofs concern mathematical correctness and candidate selection. They imply no runtime advantage.
