@@ -1,0 +1,28 @@
+go version go1.23.6 linux/amd64
+Lean (version 4.19.0, x86_64-unknown-linux-gnu, commit 6caaee842e94, Release)
+Linux [host-redacted] 6.18.64 #1 SMP Fri Nov 20 00:21:14 UTC 2026 x86_64 GNU/Linux
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           46 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  3
+On-line CPU(s) list:                     0-2
+Vendor ID:                               AuthenticAMD
+Model name:                              AMD EPYC 9V74 80-Core Processor
+CPU family:                              25
+Model:                                   17
+Thread(s) per core:                      1
+Core(s) per socket:                      3
+Socket(s):                               1
+Stepping:                                1
+BogoMIPS:                                5192.25
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid extd_apicid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm cmp_legacy cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw topoext cpuid_fault vmmcall fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx512_bf16 clzero xsaveerptr arat npt nrip_save tsc_scale vmcb_clean flushbyasid pausefilter pfthreshold v_vmsave_vmload avx512vbmi umip avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid fsrm arch_capabilities
+Hypervisor vendor:                       KVM
+Virtualization type:                     full
+dfd9764681fcbd966846077969a18b69e0eec9d56221747fc2e76345d061c837  encoder_test.go
+d72781e69fa370cd5a2e68c5de879344cc388174cc71305862e7ffc24f6f88bb  main.go
+9cb9e5b7f183c03b8e0a79639027fc094ac78a826b445c97093a87b62e1eb8e2  packed.go
+78358b6ad4dbe4b454828599e716506f8c2c288cbd8501c929f9859b1aaab7d5  supplement_test.go
+d69cd6b3a91298d23e9f9eacf47c304d34b699cba6f1990a463e5064822bbc67  winner.go
+a7c39162d02b336256ea4cd7cace09a515b65c3ebaa8038e735f81bf1aa8d20c  winner_test.go
+d87b545ab9b7bd2c4a863736d2e8228f9f7a390e89805942679a1f3712f7b9d8  smd.bin

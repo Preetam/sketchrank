@@ -1,0 +1,6 @@
+=== RUN   TestCorrect
+    winner_test.go:42: 12150 checks
+--- PASS: TestCorrect (0.02s)
+=== RUN   TestBench
+--- PASS: TestBench (79.43s)
+PASS

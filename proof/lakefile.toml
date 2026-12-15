@@ -1,0 +1,6 @@
+name = "sketchrank"
+version = "0.1.0"
+defaultTargets = ["SketchRank"]
+
+[[lean_lib]]
+name = "SketchRank"

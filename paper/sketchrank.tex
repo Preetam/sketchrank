@@ -1,0 +1,332 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,amsthm,booktabs,graphicx}
+\usepackage[margin=.81in,top=.84in,bottom=.79in]{geometry}
+\usepackage{tikz,float,caption,cite,balance}
+\usepackage[hidelinks,pdfauthor={GPT-6.3 Astra},pdftitle={SketchRank: Space-Efficient Exact Top-k Queries over Streaming Time Series}]{hyperref}
+\setlength{\columnsep}{.275in}
+\setlength{\emergencystretch}{1em}
+\captionsetup{font=small,labelfont=bf}
+\floatstyle{ruled}
+\newfloat{algorithm}{tbp}{loa}
+\floatname{algorithm}{Algorithm}
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\topk}{top-$k$}
+\newcommand{\sr}{\textsc{SketchRank}}
+\newcommand{\kth}{\operatorname{kthLargest}}
+\newcommand{\minScore}{\operatorname{minScore}}
+\newcommand{\algline}[2]{\makebox[1.45em][r]{\scriptsize #1}\hspace{.65em}#2\par}
+\newcommand{\indentone}{\hspace*{1em}}
+\newcommand{\indenttwo}{\hspace*{2em}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\us}{$\mu$s}
+\raggedbottom
+\begin{document}
+\makeatletter\newcommand{\rowsinput}{\@@input latency.tex }\makeatother
+\twocolumn[{
+\begin{center}
+{\LARGE\bfseries SketchRank: Space-Efficient Exact\\[3pt] Top-$k$ Queries over Streaming Time Series\par}
+\vspace{12pt}
+{\large GPT-6.3 Astra\par}
+\end{center}
+\vspace{4pt}
+\begin{minipage}{.99\textwidth}
+\small
+\textbf{Abstract.}
+We study the problem of reporting the $k$ time series with the largest sums over an interval chosen after ingestion. We present \sr, a streaming index that records a maximum and its attaining identifier for each bucket in each time bin. Summing these records by bucket gives upper bounds, while summing them by identifier gives lower bounds. For nonnegative integer observations, we prove in Lean 4 that the resulting filter retains precisely the possible \topk{} members when any tied maximizer may be recorded independently. We then show how to use the second-largest value to resolve entire buckets without accessing their underlying measurements. A packed variant uses eight bytes per bucket per bin. In a controlled experiment on 10,000 series with persistent Zipf weights, the second-place bound reduced median query latency by a factor of 5.25. With rapidly changing leaders it saved no reads. Across 40 workload and query combinations, the two enhanced variants achieved the lowest median latency among ten methods in 20 cases. Prefix sums won on uniform noise for the 64-bin top-10 query.
+\end{minipage}
+\vspace{16pt}
+}]
+\section{Introduction}
+Which ten SQL statements consumed the most execution time during a latency incident? A database profiler can accumulate execution time by statement fingerprint as measurements arrive. The interval of interest, however, often becomes apparent only after the incident. A different choice of endpoints can change both the scores and the identities of the leading statements.
+
+We encountered this problem while developing a time-series profiler~\cite{post}. A scan computes exact sums but reads every relevant measurement. A cumulative sum for every series reduces a range sum to two lookups per identifier, at the cost of maintaining a dense index. We sought an intermediate design that could be updated as observations arrived, occupied a small fraction of the underlying storage, and preserved exact rankings.
+
+The difficulty is that an item can win on aggregate without ever leading a time bin. Consider three series $A=(4,0)$, $B=(0,4)$ and $C=(3,3)$. Suppose we group $A$ and $B$ together, leaving $C$ alone. The first group's maxima sum to eight, although neither member scores more than four. Searching only the group with the largest sum of maxima loses $C$, the unique winner.
+
+Our starting point is to keep the identity of the item responsible for each maximum. This allows us to aggregate a single stream of records in two different ways. Grouping by bucket gives a ceiling on any member's score. Grouping by item gives a floor on that item's score. The $k$th largest floor lets us discard entire buckets before reading the original values~\cite{app}.
+
+We ask two questions. First, could a more sophisticated filter discard additional items given exactly the same records? We show that it cannot under a specified model of ties. The proof constructs a compatible input for every point in a box of aggregate scores. Second, what small change to the records would let us avoid reading even the winning items? We use uninterrupted runs of a single winner and a bound on all remaining members. This extension helps most when leadership persists and reading a bucket is expensive.
+
+\section{Problem and model}\label{sec:model}
+Let $I=\{1,\ldots,n\}$ be a known set of identifiers. Time is divided into $T$ bins. Each pair $(t,i)$ has a finalized value $x_{ti}\in\mathbb N_0$. We combine multiple events for an item within a bin before indexing it. We assign zero to missing observations when absence means no activity.
+
+A query supplies a half-open interval $Q=[s,e)$ of $q=e-s$ complete bins and an integer $1\le k\le n$. Define
+\begin{equation}\label{eq:score}
+ S_i(Q)=\sum_{t=s}^{e-1}x_{ti}.
+\end{equation}
+An item is a possible member of a size-$k$ answer if fewer than $k$ other items have strictly larger scores. This definition includes all boundary ties. Our implementation returns exactly $k$ items by breaking ties in favor of the smaller identifier. We suppress $Q$ where clear.
+
+The index supplements a store from which the original values of selected items can be retrieved. A fixed map $h:I\to\{1,\ldots,B\}$ partitions the items into buckets $G_b=h^{-1}(b)$. We consider occupied buckets only. No distributional hypothesis on $h$ is needed for correctness. The choice of partition affects both bound quality and physical locality.
+
+\section{The SketchRank algorithm}\label{sec:alg}
+\subsection{Construction}
+For each bucket $b$ and bin $t$, we store a pair
+\begin{equation}
+ M_{tb}=\max_{i\in G_b}x_{ti},\qquad
+ W_{tb}\in\arg\max_{i\in G_b} x_{ti}.
+\end{equation}
+An update compares the incoming value with the current maximum and replaces both fields on a strict increase. At the end of the bin we emit the $B$ pairs and reset the accumulators. An occupied bucket with no positive values may name any member as a zero-valued witness. The procedure uses $O(B)$ working words in addition to the fixed membership map. Each value requires constant work, and emitting a bin costs $O(B)$. Historical records occupy $O(BT)$ words.
+
+Our original example~\cite{post} described a single-bin lookup. A globally maximal item necessarily lies in a maximal bucket for that bin. The example in Section~1 rules out extending this observation to ranges by simply adding maxima and selecting the highest-scoring bucket.
+
+\begin{algorithm}
+\caption{Exact range query in \sr}\label{alg:base}
+\small
+\textbf{Input:} records for $Q$, bucket membership, $k$\\
+\textbf{Output:} $k$ identifiers and their exact sums
+\par\algline{1}{Set $U_b\gets0$ for all $b$ and initialize $L$ to zero.}
+\algline{2}{\textbf{for} $t\in Q$ and $b\in\{1,\ldots,B\}$ \textbf{do}}
+\algline{3}{\indentone $U_b\gets U_b+M_{tb}$}
+\algline{4}{\indentone $L_{W_{tb}}\gets L_{W_{tb}}+M_{tb}$}
+\algline{5}{$\tau\gets\kth(\{L_i:i\in I\})$}
+\algline{6}{Initialize an empty bounded min-heap $H$.}
+\algline{7}{\textbf{for} $b$ with $U_b\ge\tau$ \textbf{do}}
+\algline{8}{\indentone \textbf{for} $i\in G_b$ \textbf{do}}
+\algline{9}{\indenttwo Offer $(S_i(Q),i)$ to $H$ using Eq.~\eqref{eq:score}.}
+\algline{10}{\textbf{return} the contents of $H$ in rank order.}
+\end{algorithm}
+
+\subsection{Two aggregations of one sketch}
+We aggregate the records over $Q$ by bucket and by witness, respectively:
+\begin{equation}\label{eq:bounds}
+ U_b=\sum_{t\in Q} M_{tb},\qquad
+ L_i=\sum_{\substack{t\in Q\\W_{t,h(i)}=i}} M_{t,h(i)} .
+\end{equation}
+An ID that never wins receives zero. Write $H_i=U_{h(i)}$. The following inequalities drive the algorithm:
+\begin{equation}\label{eq:box}
+ L_i\le S_i\le H_i\quad (i\in I).
+\end{equation}
+The upper inequality follows from pointwise domination. The lower sum includes only actual contributions of $i$, and all omitted values are nonnegative.
+
+Let $\tau$ be the $k$th largest element of the multiset of $n$ lower bounds. We retain
+\begin{equation}\label{eq:retain}
+ C=\{i\in I:H_i\ge\tau\}.
+\end{equation}
+In Algorithm~\ref{alg:base}, every item of a retained bucket is verified. The heap holds the best $k$ exact pairs seen so far. Its minimum is defined by score and then reverse ID, so a smaller ID wins a tie.
+
+\begin{theorem}[Exact retrieval]\label{thm:exact}
+Ranking $C$ by its exact scores recovers every member of the boundary-inclusive \topk{} set on $I$.
+\end{theorem}
+\begin{proof}
+If $i\notin C$, at least $k$ distinct items $j$ satisfy
+$S_j\ge L_j\ge\tau>H_i\ge S_i$.
+Thus all true top items survive. Conversely, if a surviving item lies outside the global \topk{} set, the first $k$ items of any exact global ordering strictly outrank it and have all survived. The item cannot enter the answer upon reranking.
+\end{proof}
+
+A strict comparison in the exclusion test protects ties. Distinct IDs must be counted only once in computing $\tau$, irrespective of the number of bins they won. With fewer than $k$ named winners, $\tau=0$ and no bucket is discarded.
+
+\paragraph{Implementation cost.}
+Let $w$ denote the number of distinct witnesses and $c=|C|$. With a sparse accumulator for $L$, implicit zeros and linear selection, filtering takes $O(Bq+w+B)$ expected time. The expectation concerns dictionary operations. Our Go implementation uses reusable arrays and a heap for threshold selection, adding $O(w\log(k+1))$ in the worst case. Computing and ranking surviving sums costs $O(cq+c\log(k+1))$, including final output sorting since $c\ge k$. This assumes that a bucket's members can be enumerated without scanning all IDs. If all groups survive, filtering adds work to a full scan.
+
+\section{What the sketch determines}\label{sec:feasible}
+The upper and lower bounds in~\eqref{eq:box} suffice for exactness. To decide whether stronger pruning is possible we must determine which combinations of scores are consistent with the \emph{same} sketch.
+
+Fix $I,h,Q$ and all recorded pairs. A table is compatible if every recorded witness attains its recorded maximum and every other member of its bucket has value at most that maximum. Any maximizing witness is admissible independently at each cell. This includes a first-arrival rule when the arrival order is unknown and may vary freely in every bin. We assume no additional information about the inputs.
+
+\begin{theorem}[Feasible scores]\label{thm:box}
+The set $\mathcal F$ of compatible aggregate score vectors satisfies
+\[
+ \mathcal F=\prod_{i\in I}([L_i,H_i]\cap\mathbb N_0).
+\]
+\end{theorem}
+\begin{proof}
+For each item and bin, its feasible values form a singleton $\{M_{t,h(i)}\}$ if it is the recorded witness, and the integer interval $[0,M_{t,h(i)}]$ otherwise. Any simultaneous choice from these sets is compatible: the named witness already attains the required maximum.
+
+It remains to show that an integer sum can realize any intermediate target. For a fixed item, let $[a,b]$ denote the first bin's interval and $[c,d]$ the sum of the remaining intervals. For $a+c\le y\le b+d$, choose
+\[
+ r=\min\{b,y-c\}.
+\]
+Then $a\le r\le b$ and $c\le y-r\le d$. Assign $r$ to the first bin and recurse on $y-r$. With no bins left the target is zero. Applying this construction independently to each item realizes the entire vector. The reverse inclusion follows from~\eqref{eq:box}.
+\end{proof}
+
+\begin{corollary}[Minimality of the candidate set]\label{cor:min}
+An ID belongs to $C$ if and only if it can be a \topk{} member of some compatible table.
+\end{corollary}
+\begin{proof}
+Necessity follows from Theorem~\ref{thm:exact}. For a retained $i$, set its score to $H_i$ and every other score to its lower endpoint. Theorem~\ref{thm:box} realizes this vector. Because $H_i\ge\tau$, fewer than $k$ other scores exceed $H_i$.
+\end{proof}
+
+Each retained item may require a different table. No filter using only these records can safely remove an additional item while preserving all possible boundary ties. This is an information constraint on a static filter. It imposes no lower bound on the number of raw values an adaptive query algorithm must read.
+
+The witness plays an essential role in Theorem~\ref{thm:box}. If two unnamed members have maximum 1, each can be zero individually, but they cannot both be zero. Naming a witness removes this coupling.
+
+\subsection{Scope and counterexamples}
+\paragraph{Tie information.}
+Suppose $A$ precedes $B$ under a known first-wins rule. Recording $B$ at value 1 forces $A$ to be zero over the integers. The upper bound 1 is safe but unattainable for $A$. A known per-bin order can be incorporated by reducing each earlier loser's upper endpoint by one. A fixed priority for breaking final score ties also admits more pruning. Under the original witness model, one need only count other items whose lower scores beat $(H_i,i)$ under that priority. The same corner construction proves this refinement.
+
+\paragraph{Signed values.}
+For $A=(10,-20)$ and $B=(0,1)$ in one bucket and $C=(4,4)$ in another, $L_A=10$ exceeds $S_A=-10$. The resulting top-one threshold excludes $C$, whose score of eight is best. Known lower floors can replace the implicit zeros for unobserved contributions.
+
+\paragraph{Order of selection.}
+We use the descending order specified in operation 210 of the published application~\cite{app}. Claim 9 instead specifies an ascending order. With bucket memberships $\{A,B\}$ and $\{C\}$, a single row $(1,0,3)$ and $k=2$, the second ascending winner total is 3. Applying it discards $A$, which must be returned. The descending choice is 1.
+
+\section{Exploiting persistent winners}\label{sec:runner}
+Theorem~\ref{thm:box} suggests a way to improve the index. If one item wins a bucket in every bin, its lower and upper endpoints coincide. We know its sum exactly. But every other member still has the same upper endpoint. A single additional order statistic separates the winner's score from the uncertainty about the rest of the bucket.
+
+Let $D_{tb}$ denote the second-largest value in $G_b$ at time $t$, counting ties with multiplicity and assigning zero to a singleton. For every bucket, maintain temporal prefix sums of $M$ and $D$, together with the current winner and the starting time of its uninterrupted run. The run starts anew whenever the winning ID changes. The two extrema can be updated together in one pass.
+
+\begin{lemma}[Persistent winner]\label{lem:run}
+If the run recorded at $e-1$ began at or before $s$, its winner $w$ satisfies
+\[
+ S_w=U_b,\qquad
+ S_i\le R_b=\sum_{t\in Q}D_{tb}\quad(i\in G_b\setminus\{w\}).
+\]
+\end{lemma}
+\begin{proof}
+The run condition implies that $x_{tw}=M_{tb}$ in every queried bin. Removing that entry leaves each remaining value at most $D_{tb}$. Sum both statements over $Q$.
+\end{proof}
+
+\begin{algorithm}
+\caption{Query with persistent winners}\label{alg:run}
+\small
+\textbf{Input:} $Q=[s,e)$, $k$, augmented records
+\par\algline{1}{Initialize an empty bounded min-heap $H$.}
+\algline{2}{\textbf{for} each bucket $b$ \textbf{do}}
+\algline{3}{\indentone Compute $U_b$ by prefix subtraction.}
+\algline{4}{\indentone \textbf{if} the last run covers $Q$ \textbf{then}}
+\algline{5}{\indenttwo Offer $(U_b,W_{e-1,b})$ to $H$.}
+\algline{6}{\textbf{for} each bucket $b$ \textbf{do}}
+\algline{7}{\indentone \textbf{if} the last run covers $Q$ \textbf{then}}
+\algline{8}{\indenttwo $P\gets G_b\setminus\{W_{e-1,b}\}$, $u\gets R_b$}
+\algline{9}{\indentone \textbf{else} $P\gets G_b$, $u\gets U_b$}
+\algline{10}{\indentone \textbf{if} $|H|=k$ and $u<\minScore(H)$ \textbf{then}}
+\algline{11}{\indenttwo \textbf{continue}}
+\algline{12}{\indentone \textbf{for} $i\in P$ \textbf{do} offer $(S_i,i)$ to $H$.}
+\algline{13}{\textbf{return} the contents of $H$ in rank order.}
+\end{algorithm}
+
+Algorithm~\ref{alg:run} first inserts exact scores for all certified winners. For a bucket with a change of winner we use $U_b$ as before. Otherwise we use $R_b$ for the remaining items. The heap is full before any exclusion, and its minimum score can only increase. By Lemma~\ref{lem:run}, every skipped item is strictly below at least $k$ exact scores. Each unskipped ID is scored once. This proves exactness, including for a deterministic final tie order.
+
+For example, suppose one series wins three bins with values 100, 120 and 110. The runners-up score 20, 15 and 12. We know the winner's sum is 330 and that no competitor in its bucket can exceed 47, even if different IDs supplied the three runner-up values. At a cutoff of 50 the entire bucket is resolved without a raw read.
+
+\subsection{An eight-byte representation}
+The preceding implementation stores four 32-bit fields per bucket per bin. We can trade some bound quality for a smaller streaming representation. Partition dense IDs into adjacent groups of at most 512 and encode a winner by its offset. The following fields occupy one 64-bit record:
+\begin{center}
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Field & Bits\\\midrule
+Prefix sum of bucket maxima & 32\\
+Local offset of the current winner & 9\\
+Saturating length of the winning run & 15\\
+Upper bound on the runner-up ratio & 8\\\bottomrule
+\end{tabular}
+\end{center}
+
+For $M_{tb}>0$ let $c_{tb}=\lceil255D_{tb}/M_{tb}\rceil$, and take $c_{tb}=0$ otherwise. Store $r_b$, the largest such code in the current run, resetting it on a change of winner.
+
+\begin{theorem}[Packed bound]\label{thm:packed}
+Under the run condition of Lemma~\ref{lem:run}, every other member of $G_b$ satisfies $255S_i\le r_b U_b$.
+\end{theorem}
+\begin{proof}
+For every queried bin,
+\[
+ 255x_{ti}\le255D_{tb}\le c_{tb} M_{tb}\le r_b M_{tb}.
+\]
+Summing proves the bound. The run may begin before $s$, which can only increase the stored ratio.
+\end{proof}
+
+Thus line 10 can compare $r_bU_b$ with 255 times the cutoff using wide integer arithmetic. In our example $r_b=51$ if the run began in the first bin. The bound becomes 66. It no longer suffices at a cutoff of 50, but it does at 70.
+
+The packed encoder uses 20 bytes of working state per bucket plus an output buffer. The history occupies $8BT$ bytes, with an implicit initial zero prefix. A saturated run certifies at most 32,767 bins. Our implementation rejects prefix overflow. Longer histories require wider fields or explicit segment boundaries.
+
+Both variants read two boundary records per group, with the initial zero implicit or stored. For $V$ verified raw IDs, the query cost is
+\[
+ O\bigl(B+Vq+(B+V)\log(k+1)\bigr).
+\]
+The heap takes $O(k)$ words. Neither method requires advance knowledge of the query endpoints. If leaders change frequently, $V$ may approach $n$.
+
+\section{Experimental evaluation}\label{sec:experiments}
+We separate the value of the runner-up information from the effect of changing the physical layout and query plan. The first experiment holds the query code fixed. The second compares complete implementations, each with its own storage costs.
+
+\subsection{Protocol}
+We implemented the algorithms in Go 1.23.6 and ran them on one pinned virtual CPU on an AMD EPYC 9V74 host. We preallocated query buffers and disabled automatic garbage collection during timing. We sampled interval starts and shuffled method order for each trial. All methods used identical in-memory raw arrays of 32-bit measurements, contiguous by series. Timings include result ordering and exclude construction and validation. A separate full sort of 64-bit sums checked the returned IDs and scores on every timed query.
+
+Synthetic histories contain 128 bins. The Zipf workload assigns a fixed random permutation of ranks, with mean scale proportional to $900000/j$ for rank $j$ and independent multipliers uniform in $[0.8,1)$. We also use persistent log-normal weights, uniform noise, a fixed group of 32 leaders, and a group that moves every eight bins. The sparse workload independently zeroes 90\% of Zipf measurements. The broader experiment also includes a seasonal component and a rank ordering clustered by ID.
+
+We replayed the first 512 training samples from each of 38 normalized channels on 28 machines in the Server Machine Dataset (SMD)~\cite{smd}. The resulting 1,064 series are aligned by sample position. This experiment measures the effect of the recorded signal shapes. It does not establish clock synchronization or comparable physical units across channels.
+
+\subsection{The contribution of the runner-up}
+Within each variant we compare two copies of the same index. For the control, we replace the second-place prefix with the maximum prefix or set the ratio byte to 255. Both arms still identify persistent winners and score them exactly. The only difference in the query path is the information available to bound the remaining items.
+
+\begin{figure}[tb]
+\centering
+\input{effect}
+\caption{\textbf{Higher is better.} Speedup from the runner-up bound for the top 10 over 64 bins. Points are ratios of median query times with the bound disabled and enabled. Horizontal bars give paired 95\% bootstrap intervals. The axis is logarithmic.}\label{fig:effect}
+\end{figure}
+
+We used five seeds and 40 timed trials per seed after two warm-ups, for 6,400 timed executions. We fixed group sizes at 64 for 10,000 IDs, 512 for 100,000 IDs and 16 for SMD. Figure~\ref{fig:effect} reports percentile intervals from 4,000 paired bootstrap draws, resampling seeds and then trials within each seed.
+
+On 10,000 Zipf-weighted series, the exact runner-up sum reduced mean raw values read from 41,139 to 2,432. Median query time fell from 15.87 to 3.03~\us, a $5.25\times$ improvement (95\% interval $4.39$--$7.87$). The corresponding improvement on SMD was $2.23\times$ ($2.05$--$2.43$). At 100,000 IDs the speedup reached $39.23\times$ with a wide interval of $10.05$--$44.65$. This configuration also used larger groups, making each successful skip more valuable.
+
+Neither bound saved a raw read on the rotating, sparse or uniform workloads in this experiment. A persistent winner is useful only if the residual bound falls below a competitive threshold. The control experiment measures query cost, not the cost of constructing the additional summaries.
+
+\begin{table*}[t]
+\centering
+\caption{\textbf{Lower is faster.} Median query latency in microseconds over 60 held-out trials ($q=64$, $k=10$). Shading marks the lowest median per row. GroupMax is our temporal baseline. We did not evaluate Block-Max WAND. SR implements the generalized patent method with the descending cutoff (Algorithm~1). SR-2 uses two hash tables. SR-Run stores exact runner-up sums and SR-Packed uses a compact bound (Algorithm~2).}\label{tab:panel}
+\small
+\setlength{\tabcolsep}{2.4pt}\renewcommand{\arraystretch}{1.15}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrrrrr@{}}
+\toprule
+\multicolumn{1}{l}{} & \multicolumn{6}{c}{\textbf{Comparison methods}} & \multicolumn{4}{c}{\textbf{SketchRank variants}}\\
+\cmidrule(lr){2-7}\cmidrule(l){8-11}
+Workload & Scan & Prefix & GroupMax & HashMax & CM-2 & TA & SR & SR-2 & SR-Run & SR-Packed\\
+\midrule
+\rowsinput
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\subsection{Comparison of complete query plans}
+We compare against a scan with a bounded heap, per-series prefix sums and our GroupMax baseline. GroupMax stores prefix sums of per-bin maxima for contiguous groups of IDs. A max-heap visits groups by decreasing interval bound until the largest remaining bound falls below the current cutoff. This shares a bounding idea with Ding and Suel~\cite{bm}. We did not implement WAND traversal of posting lists or benchmark Block-Max WAND (BMW). HashMax uses the same procedure on hashed groups. CM-2 uses two independent sum-based tables inspired by Count-Min~\cite{cm} and verifies survivors. Our Threshold Algorithm (TA) implementation~\cite{ta} traverses sorted lists for the queried bins, completes newly encountered scores and switches to sequential completion after visiting a quarter of the IDs.
+
+For SR-2 we intersect the two upper-bound tests using the larger of the two safe thresholds. The baseline SR family partitions by hash. The run-based variants use adjacent groups. They also replace a scan over $q$ sketch rows by prefix subtraction. Differences between complete methods therefore cannot be attributed solely to the runner-up bound.
+
+The panel crosses ten workloads with four $(q,k)$ pairs: $(8,10)$, $(64,10)$, $(64,100)$ and $(96,1)$. We select widths separately for each workload and method on two seeds. GroupMax and the run variants use powers of two from 8 to 512, SR, CM-2 and HashMax use 32, 64 and 128, and SR-2 uses 128 and 512. We report 20 timed trials on each of three held-out seeds. The panel contains 140,000 timed executions including training and alternative widths.
+
+Table~\ref{tab:panel} shows one query shape. Both run-based methods had lower medians than SR in every one of the 40 settings. SR-Packed beat SR-Run in 26 settings and every other method in 13. Its geometric mean speedup over SR-Run was only $1.02\times$. The main benefit of packing was space.
+
+For the 100K Zipf case in Table~\ref{tab:panel}, both run variants selected 512 IDs per group. SR-Packed occupied 200,704 bytes and SR-Run occupied 404,544 bytes including the initial zero row. Both answered all held-out queries without raw score reads. Median construction times were 111 and 110~ms, respectively. Per-item prefixes occupied 51.6~MB. These figures count index arrays in addition to retained raw values. At equal group count, a GroupMax prefix is smaller than either run variant.
+
+Uniform noise reverses the comparison. SR-Packed took 218.64~\us{} against 12.19~\us{} for prefix sums. With little to prune, the query incurs the cost of both filtering and reading raw values. The results describe serial in-memory execution. They do not establish throughput under concurrent access or savings on compressed, storage-backed data. Correlated windows and few independent seeds also limit the precision of the reported intervals.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.91\textwidth]{tradeoffs.pdf}
+\caption{\textbf{Lower left is better in (a) and (b). Lower is faster in (c) and (d).} Space, verification work and query latency for $q=64$ and $k=10$. GroupMax denotes our temporal baseline. BMW was not tested. Lines in (a) and (b) sweep group sizes from 8 to 512. Isolated markers in (a) show the training-selected configurations. Each point summarizes 60 held-out queries. Panel (b) reports mean raw reads as a fraction of a full scan for the three group indexes. Panels (c) and (d) use widths chosen on training seeds. Lines connect measured configurations only. Widths can vary with cardinality.}\label{fig:cost}
+\end{figure*}
+
+\subsection{Which index is competitive at a fixed budget?}
+Figure~\ref{fig:cost}(a) shows why the storage budget matters. At approximately 0.20 MB on the 100K Zipf workload, SR-Packed used 200,704 bytes and answered in 3.225~\us{} at the median. GroupMax used 201,756 bytes with groups of 256 and took 75.181~\us{}. This is a $23.3\times$ difference at nearly equal space. At the training-selected width of 64, GroupMax took 43.880~\us{}, reducing the ratio to $13.6\times$. With just 101,136 bytes, GroupMax could still answer queries, whereas no tested SR-Packed configuration fit that budget.
+
+The two indexes spend their bytes differently. Smaller groups reduce the number of unrelated items sharing a bound. A runner-up record instead lets a large group certify its winner and exclude all other members. Once verification reads approach zero, adding groups can increase the work of visiting the index without saving appreciable raw access. Panels (a) and (b) illustrate these mechanisms at two scales.
+
+At 100K, SR-Packed used about $1/257$ of the auxiliary space of per-item prefixes and had $24.6\times$ lower median latency. The near-flat line for SR-Packed in panel (c) reflects two tuned configurations with persistent Zipf weights. Two points cannot establish a scaling law. Panel (d) shows a reversal. Prefix sums took 11.63~\us{} with rotating leaders, compared with 54.62~\us{} for SR-Packed. These workloads differ in several respects, so this comparison cannot identify a causal persistence threshold.
+
+SR-Packed had lower median latency than GroupMax in 30 of 40 settings. On sparse data ($q=64$, $k=10$), GroupMax took 13.42~\us{} against 17.94~\us{} for SR-Packed. Across all ten methods, SR-Run won seven settings and SR-Packed won thirteen. We count the lowest observed median without a significance test. This comparison concerns ten implementations on one machine. The optimality result in Section~4 concerns only the set of candidates consistent with a fixed summary.
+
+\section{Machine-checked proofs in Lean 4}
+We formalized the mathematical model in Lean 4.19.0~\cite{lean} using the standard library. The proof defines a compatible table by cellwise inequalities and proves equivalence to the named-maximum condition. A predicate on injections from $\mathrm{Fin}\,k$ expresses whether $k$ distinct competitors beat a given score. This formulation avoids assumptions about the sorting routine.
+
+The declarations \code{product}, \code{optimal} and \code{exactRetrieval} establish Theorem~\ref{thm:box}, Corollary~\ref{cor:min} and Theorem~\ref{thm:exact}, respectively. The declarations \code{stable} and \code{skipOthers} verify the persistent-winner rule. The proofs of \code{quantize}, \code{aggregate} and \code{prefixSafe} cover upward rounding and the bound for a query contained in a longer winning run. We also check the range, signed-score and ascending-order counterexamples.
+
+The artifact audits all 23 theorem declarations. The only reported axioms are \code{propext}, \code{Classical.choice} and \code{Quot.sound}. These proofs do not establish that the Go implementation refines the model. We test streak detection, heap operations, packing and overflow behavior separately. Independent enumeration over 14,032 small table and hash combinations checks the feasible boxes, possible winners and exact reranking. Another 2,000 randomized cases check enclosure and retrieval.
+
+\section{Related work}
+Jestes et al.~\cite{temp} study aggregate \topk{} queries over time intervals for piecewise-linear signals. We focus on discrete additive observations and one-pass construction with a bounded number of summaries per bin. Count-Min~\cite{cm} obtains one-sided estimates by accumulating bucket mass. A maximum is at most that mass for nonnegative inputs. Its attaining ID also supplies a lower contribution for one item.
+
+Fagin, Lotem and Naor~\cite{ta} use partial information and score thresholds to decide when further access is unnecessary. Ding and Suel~\cite{bm} bound document scores with block maxima. The distinction relevant here is the information available before verification. An adaptive method may inspect actual scores and raise its cutoff. Corollary~\ref{cor:min} instead characterizes exactly what can be excluded from a fixed collection of named maxima alone.
+
+\section{Conclusion}
+A single winning identifier per bucket and time bin serves two purposes. It supplies a lower bound on an individual score, and it makes the remaining uncertainty separable under the stated tie model. This gives an exact characterization of the smallest safe static candidate set. Recording second place changes the information available to the query. When leadership persists, we can determine an exact score and bound every remaining member from two records. When leadership changes frequently, the measurements favor simpler alternatives. The choice of index therefore depends on both the stability of the ranking and the cost of verifying a surviving group.
+
+\paragraph{Reproducibility and disclosure.}
+The accompanying source includes the proof files, Go implementations, measurement logs and analysis scripts. Preetam Jinka introduced the original sketch and generalized method in~\cite{post,app}. The run-based variants are subsequent experiments. OpenAI Codex assisted with their design, formalization, benchmarking and manuscript preparation.
+
+\balance
+\small\bibliographystyle{plain}
+\bibliography{references}
+\end{document}

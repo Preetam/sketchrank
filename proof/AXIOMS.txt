@@ -1,0 +1,23 @@
+'SketchRank.midpoint' depends on axioms: [propext, Quot.sound]
+'SketchRank.maxOnlyGap' does not depend on any axioms
+'SketchRank.signedWitness' does not depend on any axioms
+'SketchRank.ascendingFailure' depends on axioms: [propext]
+'SketchRank.maxima' depends on axioms: [propext, Quot.sound]
+'SketchRank.bounds' does not depend on any axioms
+'SketchRank.ordered' depends on axioms: [propext, Quot.sound]
+'SketchRank.product' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SketchRank.safe' does not depend on any axioms
+'SketchRank.optimal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SketchRank.exactWithCap' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SketchRank.existsCap' depends on axioms: [propext]
+'SketchRank.exactRetrieval' depends on axioms: [propext, Classical.choice, Quot.sound]
+'SketchRank.one' depends on axioms: [propext, Quot.sound]
+'SketchRank.snapshot' depends on axioms: [propext, Quot.sound]
+'SketchRank.originalFails' depends on axioms: [propext, Quot.sound]
+'SketchRank.stable' does not depend on any axioms
+'SketchRank.skipOthers' does not depend on any axioms
+'Packed.quantize' depends on axioms: [propext, Quot.sound]
+'Packed.aggregate' depends on axioms: [propext, Quot.sound]
+'Packed.safeSkip' depends on axioms: [propext, Quot.sound]
+'Packed.covers' depends on axioms: [propext, Quot.sound]
+'Packed.prefixSafe' depends on axioms: [propext, Quot.sound]
